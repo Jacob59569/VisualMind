@@ -15,7 +15,15 @@ Command Line Tools: SwiftPM ищет фреймворк для тестов, к�
 оно не влияет. Пропадёт, если поставить Xcode и выполнить
 `sudo xcode-select -s /Applications/Xcode.app`.
 
-## Сборка DMG
+## Скачать
+Готовый DMG собирается автоматически (GitHub Actions) и лежит в
+[Releases](https://github.com/Jacob59569/VisualMind/releases): `latest` — из main, `preview` — из последней ветки.
+
+Приложение подписано ad-hoc, без Apple Developer ID, поэтому при первом запуске скачанного DMG
+macOS может предупредить. Откройте его правым кликом → «Открыть»
+или выполните `xattr -dr com.apple.quarantine /Applications/VisualMind.app`.
+
+## Сборка DMG локально
 ```
 ./scripts/build-dmg.sh && open build/VisualMind.dmg
 ```
