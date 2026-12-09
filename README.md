@@ -15,6 +15,13 @@ Command Line Tools: SwiftPM ищет фреймворк для тестов, к�
 оно не влияет. Пропадёт, если поставить Xcode и выполнить
 `sudo xcode-select -s /Applications/Xcode.app`.
 
+## Сборка DMG
+```
+./scripts/build-dmg.sh && open build/VisualMind.dmg
+```
+Скрипт собирает `VisualMind.app` с иконкой из `Packaging/AppIcon.icns`, подписывает его ad-hoc
+и упаковывает в `build/VisualMind.dmg`. В открывшемся окне перетащите VisualMind в «Программы».
+
 ## Что умеет
 - Страницы с эмодзи, заголовком и текстом, автосохранение
 - Вкладки, как в браузере: страница из сайдбара открывается в новой вкладке (или переключается на уже открытую),
