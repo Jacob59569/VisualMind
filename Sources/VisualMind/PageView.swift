@@ -51,7 +51,7 @@ struct PageView: View {
                         .padding(.bottom, 28)
 
                     // Текст
-                    GrowingTextEditor(text: text, placeholder: "Начните писать…")
+                    BodyEditor(document: document, text: text)
                 }
                 .frame(maxWidth: 720, alignment: .leading)
                 .frame(maxWidth: .infinity)
@@ -118,38 +118,24 @@ struct PageView: View {
     }
 }
 
-/// Многострочный редактор, который растёт по высоте вместе с текстом
-private struct GrowingTextEditor: View {
-    @Binding var text: String
-    let placeholder: String
-
-    private let font = Font.system(size: 16)
+/// Редактор текста с Markdown и подсказкой, пока страница пустая
+private struct BodyEditor: View {
+    let document: PageDocument
+    let text: Binding<String>
+    @State private var height: CGFloat = 200
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            // Невидимый текст задаёт высоту
-            Text(text + "\n ")
-                .font(font)
-                .padding(.horizontal, 5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .opacity(0)
-
-            TextEditor(text: $text)
-                .font(font)
-                .foregroundStyle(Theme.textPrimary)
-                .scrollContentBackground(.hidden)
-                .scrollDisabled(true)
-                .background(Color.clear)
-
-            if text.isEmpty {
-                Text(placeholder)
-                    .font(font)
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.horizontal, 5)
-                    .allowsHitTesting(false)
+        MarkdownEditor(text: text, height: $height)
+            .frame(height: height)
+            .overlay(alignment: .topLeading) {
+                if document.text.isEmpty {
+                    Text("Начните писать… Поддерживается Markdown: # заголовок, **жирный**, - список")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.textTertiary)
+                        .padding(.top, 2)
+                        .allowsHitTesting(false)
+                }
             }
-        }
     }
 }
 
