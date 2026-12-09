@@ -1,0 +1,50 @@
+name: Build DMG
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dmg-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Build DMG
+        run: ./scripts/build-dmg.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VisualMind-dmg
+          path: build/VisualMind.dmg
+
+      # Push в main → релиз «latest», push в другую ветку → пре-релиз «preview»
+      - name: Publish release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            TAG=latest; TITLE="VisualMind (последняя версия)"; FLAGS="--latest"
+          else
+            TAG=preview; TITLE="VisualMind (превью ветки ${GITHUB_REF_NAME})"; FLAGS="--prerelease"
+          fi
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" build/VisualMind.dmg \
+            --target "$GITHUB_SHA" --title "$TITLE" $FLAGS \
+            --notes "Сборка из ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Скачайте VisualMind.dmg, откройте и перетащите приложение в «Программы»."
