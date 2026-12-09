@@ -30,9 +30,12 @@ struct MarkdownEditor: NSViewRepresentable {
         tv.linkTextAttributes = [.cursor: NSCursor.pointingHand]
 
         tv.string = text
+        tv.setSelectedRange(NSRange(location: 0, length: 0))
         tv.textStorage?.delegate = context.coordinator
+        tv.layoutManager?.delegate = context.coordinator
+        context.coordinator.textView = tv
         if let storage = tv.textStorage {
-            MarkdownStyler.style(storage, in: NSRange(location: 0, length: storage.length))
+            MarkdownStyler.style(storage, in: NSRange(location: 0, length: storage.length), active: nil)
         }
         tv.delegate = context.coordinator
         let coordinator = context.coordinator
@@ -47,17 +50,75 @@ struct MarkdownEditor: NSViewRepresentable {
             let caret = tv.selectedRange().location
             tv.string = text
             if let storage = tv.textStorage {
-                MarkdownStyler.style(storage, in: NSRange(location: 0, length: storage.length))
+                MarkdownStyler.style(storage, in: NSRange(location: 0, length: storage.length), active: nil)
             }
             tv.setSelectedRange(NSRange(location: min(caret, (text as NSString).length), length: 0))
             context.coordinator.recalcHeight(tv)
         }
     }
 
-    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate, NSLayoutManagerDelegate {
         var parent: MarkdownEditor
         weak var textView: NSTextView?
+        /// Абзацы, в которых сейчас курсор (там служебные символы видны)
+        private var activeParagraphs: NSRange?
         init(_ parent: MarkdownEditor) { self.parent = parent }
+
+        private func currentActive() -> NSRange? {
+            guard let tv = textView, tv.window?.firstResponder === tv else { return nil }
+            let ns = tv.string as NSString
+            let sel = tv.selectedRange()
+            guard sel.location <= ns.length else { return nil }
+            return ns.paragraphRange(for: sel)
+        }
+
+        /// Курсор перешёл на другую строку — прячем символы на старой и показываем на новой
+        func textViewDidChangeSelection(_ notification: Notification) {
+            DispatchQueue.main.async { self.refreshActive() }
+        }
+
+        func textDidBeginEditing(_ notification: Notification) { refreshActive() }
+        func textDidEndEditing(_ notification: Notification) {
+            DispatchQueue.main.async { self.refreshActive() }
+        }
+
+        func refreshActive() {
+            guard let tv = textView, let storage = tv.textStorage else { return }
+            let new = currentActive()
+            guard new != activeParagraphs else { return }
+            let old = activeParagraphs
+            activeParagraphs = new
+            for r in [old, new].compactMap({ $0 }) {
+                MarkdownStyler.style(storage, in: r, active: new)
+            }
+            recalcHeight(tv)
+        }
+
+        /// Скрытые служебные символы не получают глифов — занимают ноль места
+        func layoutManager(_ layoutManager: NSLayoutManager,
+                           shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+                           properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
+                           characterIndexes charIndexes: UnsafePointer<Int>,
+                           font aFont: NSFont,
+                           forGlyphRange glyphRange: NSRange) -> Int {
+            guard let storage = layoutManager.textStorage else { return 0 }
+            let count = glyphRange.length
+            var newProps = Array(UnsafeBufferPointer(start: props, count: count))
+            var changed = false
+            for i in 0..<count {
+                let ci = charIndexes[i]
+                if ci < storage.length, storage.attribute(.mdHidden, at: ci, effectiveRange: nil) != nil {
+                    newProps[i] = .null
+                    changed = true
+                }
+            }
+            guard changed else { return 0 }
+            newProps.withUnsafeBufferPointer { buf in
+                layoutManager.setGlyphs(glyphs, properties: buf.baseAddress!, characterIndexes: charIndexes,
+                                        font: aFont, forGlyphRange: glyphRange)
+            }
+            return count
+        }
 
         /// Посчитать высоту текста и сообщить её SwiftUI
         func recalcHeight(_ tv: NSTextView) {
@@ -80,7 +141,9 @@ struct MarkdownEditor: NSViewRepresentable {
                 let safe = NSIntersectionRange(editedRange, NSRange(location: 0, length: storage.length))
                 let r = safe.length == 0 && editedRange.location <= storage.length
                     ? NSRange(location: min(editedRange.location, storage.length), length: 0) : safe
-                MarkdownStyler.style(storage, in: r)
+                let active = self.currentActive()
+                self.activeParagraphs = active
+                MarkdownStyler.style(storage, in: r, active: active)
                 if let tv = self.textView { self.recalcHeight(tv) }
             }
         }

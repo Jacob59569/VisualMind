@@ -9,11 +9,14 @@ extension NSAttributedString.Key {
     static let mdQuote = NSAttributedString.Key("VisualMind.mdQuote")
     /// Чекбокс «[ ]» / «[x]». Значение — Bool (отмечен ли).
     static let mdTask = NSAttributedString.Key("VisualMind.mdTask")
+    /// Служебный символ, скрытый вне строки с курсором (#, **, `, ссылки)
+    static let mdHidden = NSAttributedString.Key("VisualMind.mdHidden")
 }
 
-/// Живое оформление Markdown: текст остаётся обычным Markdown,
-/// а редактор раскрашивает его по мере набора. Служебные символы
-/// (#, **, `) приглушаются, маркеры списков и разделители рисуются графикой.
+/// Живое оформление Markdown: текст остаётся обычным Markdown, а редактор
+/// оформляет его по мере набора. Служебные символы (#, **, `) скрыты и
+/// появляются только на строке с курсором, как в Obsidian. Маркеры списков,
+/// чекбоксы и разделители рисуются графикой.
 enum MarkdownStyler {
     static let baseSize: CGFloat = 16
     static let baseFont = NSFont.systemFont(ofSize: baseSize)
@@ -51,26 +54,35 @@ enum MarkdownStyler {
     // MARK: Оформление
 
     /// Переоформить абзацы, которые пересекаются с `range`.
-    static func style(_ storage: NSTextStorage, in range: NSRange) {
+    /// `active` — абзацы с курсором: в них служебные символы видны (приглушённо).
+    static func style(_ storage: NSTextStorage, in range: NSRange, active: NSRange?) {
         let ns = storage.string as NSString
-        let paraRange = ns.paragraphRange(for: range)
+        let safe = NSRange(location: min(range.location, ns.length),
+                           length: min(range.length, ns.length - min(range.location, ns.length)))
+        let paraRange = ns.paragraphRange(for: safe)
         storage.beginEditing()
         ns.enumerateSubstrings(in: paraRange, options: [.byParagraphs]) { sub, lineRange, enclosing, _ in
             guard let line = sub else { return }
-            styleLine(storage, line: line as NSString, lineRange: lineRange, enclosing: enclosing)
+            let isActive = active.map { a in
+                NSIntersectionRange(a, enclosing).length > 0
+                    || (a.location >= enclosing.location && a.location <= NSMaxRange(lineRange))
+            } ?? false
+            styleLine(storage, line: line as NSString, lineRange: lineRange, enclosing: enclosing, active: isActive)
         }
         storage.endEditing()
     }
 
-    private static func styleLine(_ s: NSTextStorage, line: NSString, lineRange: NSRange, enclosing: NSRange) {
+    private static func styleLine(_ s: NSTextStorage, line: NSString, lineRange: NSRange, enclosing: NSRange, active: Bool) {
         // Сброс к обычному тексту
         s.setAttributes(baseAttributes, range: enclosing)
         guard lineRange.length > 0 else { return }
         let full = NSRange(location: 0, length: line.length)
         func abs(_ r: NSRange) -> NSRange { NSRange(location: lineRange.location + r.location, length: r.length) }
+        let hide = { (r: NSRange) in marker(s, r, active: active) }
 
-        // --- Разделитель
+        // --- Разделитель (на строке с курсором показываем сам текст)
         if rule.firstMatch(in: line as String, range: full) != nil {
+            if active { dim(s, lineRange); return }
             s.addAttributes([.mdRule: true, .foregroundColor: NSColor.clear], range: lineRange)
             return
         }
@@ -84,7 +96,7 @@ enum MarkdownStyler {
             let font = NSFont.systemFont(ofSize: sizes[level - 1], weight: level <= 2 ? .bold : .semibold)
             let p = paragraph(spacingBefore: level <= 2 ? 14 : 8, spacingAfter: 4)
             s.addAttributes([.font: font, .paragraphStyle: p], range: lineRange)
-            s.addAttribute(.foregroundColor, value: markerColor, range: abs(m.range(at: 1)))
+            hide(abs(active ? m.range(at: 1) : m.range))
             inlineStart = m.range.length
         } else if let m = bullet.firstMatch(in: line as String, range: full) {
             // - Список (с вложенностью и чекбоксами)
@@ -116,45 +128,47 @@ enum MarkdownStyler {
             // > Цитата
             let p = paragraph(headIndent: 18, firstLineIndent: 18)
             s.addAttributes([.mdQuote: true, .paragraphStyle: p, .foregroundColor: secondaryColor], range: lineRange)
-            s.addAttribute(.foregroundColor, value: NSColor.clear, range: abs(m.range(at: 1)))
+            if active { dim(s, abs(m.range(at: 1))) } else { hide(abs(m.range(at: 1))) }
             inlineStart = m.range.length
         }
 
         styleInline(s, line: line, offset: lineRange.location,
-                    range: NSRange(location: inlineStart, length: line.length - inlineStart))
+                    range: NSRange(location: inlineStart, length: line.length - inlineStart), active: active)
     }
 
-    private static func styleInline(_ s: NSTextStorage, line: NSString, offset: Int, range: NSRange) {
+    private static func styleInline(_ s: NSTextStorage, line: NSString, offset: Int, range: NSRange, active: Bool) {
         guard range.length > 0 else { return }
         let str = line as String
         func abs(_ r: NSRange) -> NSRange { NSRange(location: offset + r.location, length: r.length) }
+        let hide = { (r: NSRange) in marker(s, r, active: active) }
         var codeRanges: [NSRange] = []
 
         for m in code.matches(in: str, range: range) {
             let ticks = m.range(at: 1).length
             s.addAttributes([.font: codeFont, .foregroundColor: codeText, .backgroundColor: codeBackground],
                             range: abs(m.range))
-            dim(s, abs(NSRange(location: m.range.location, length: ticks)))
-            dim(s, abs(NSRange(location: NSMaxRange(m.range) - ticks, length: ticks)))
+            hide(abs(NSRange(location: m.range.location, length: ticks)))
+            hide(abs(NSRange(location: NSMaxRange(m.range) - ticks, length: ticks)))
             codeRanges.append(m.range)
         }
         func insideCode(_ r: NSRange) -> Bool { codeRanges.contains { NSIntersectionRange($0, r).length > 0 } }
 
         for m in bold.matches(in: str, range: range) where !insideCode(m.range) {
             addTrait(s, .boldFontMask, abs(m.range))
-            dimMarkers(s, m, abs)
+            hideMarkers(m, abs, hide)
         }
         for m in italic.matches(in: str, range: range) where !insideCode(m.range) {
             addTrait(s, .italicFontMask, abs(m.range))
-            dimMarkers(s, m, abs)
+            hideMarkers(m, abs, hide)
         }
         for m in strike.matches(in: str, range: range) where !insideCode(m.range) {
             s.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: abs(m.range))
-            dimMarkers(s, m, abs)
+            hideMarkers(m, abs, hide)
         }
         for m in link.matches(in: str, range: range) where !insideCode(m.range) {
             let text = m.range(at: 1), url = m.range(at: 2)
-            dim(s, abs(m.range))
+            hide(abs(NSRange(location: m.range.location, length: 1)))            // [
+            hide(abs(NSRange(location: NSMaxRange(text), length: NSMaxRange(m.range) - NSMaxRange(text)))) // ](url)
             var attrs: [NSAttributedString.Key: Any] = [
                 .foregroundColor: linkColor,
                 .underlineStyle: NSUnderlineStyle.single.rawValue
@@ -170,10 +184,17 @@ enum MarkdownStyler {
         s.addAttribute(.foregroundColor, value: markerColor, range: r)
     }
 
-    private static func dimMarkers(_ s: NSTextStorage, _ m: NSTextCheckingResult, _ abs: (NSRange) -> NSRange) {
+    /// Служебные символы: на активной строке приглушены, на остальных скрыты совсем
+    private static func marker(_ s: NSTextStorage, _ r: NSRange, active: Bool) {
+        guard r.length > 0 else { return }
+        dim(s, r)
+        if !active { s.addAttribute(.mdHidden, value: true, range: r) }
+    }
+
+    private static func hideMarkers(_ m: NSTextCheckingResult, _ abs: (NSRange) -> NSRange, _ hide: (NSRange) -> Void) {
         let len = m.range(at: 1).length
-        dim(s, abs(NSRange(location: m.range.location, length: len)))
-        dim(s, abs(NSRange(location: NSMaxRange(m.range) - len, length: len)))
+        hide(abs(NSRange(location: m.range.location, length: len)))
+        hide(abs(NSRange(location: NSMaxRange(m.range) - len, length: len)))
     }
 
     private static func addTrait(_ s: NSTextStorage, _ trait: NSFontTraitMask, _ r: NSRange) {
