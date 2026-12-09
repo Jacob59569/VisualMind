@@ -16,7 +16,12 @@ APP_DIR="$OUT/$APP.app"
 DMG="$OUT/$APP.dmg"
 
 echo "▸ Сборка (release)…"
-swift build -c release 2>&1 | grep -v -e "could not determine XCTest paths" -e "xcrun: error" -e "^\s*$" || true
+# Предупреждение про XCTest при одних Command Line Tools безвредно — прячем его
+if ! swift build -c release > "${TMPDIR:-/tmp}/visualmind-build.log" 2>&1; then
+    grep -v -e "XCTest paths" -e "xcrun: error" -e "PlatformPath" "${TMPDIR:-/tmp}/visualmind-build.log"
+    echo "✗ Сборка не удалась"
+    exit 1
+fi
 BIN="$(swift build -c release --show-bin-path 2>/dev/null)/$APP"
 [ -x "$BIN" ] || { echo "✗ Сборка не удалась, бинарник не найден: $BIN"; exit 1; }
 
