@@ -3,36 +3,38 @@ import AppKit
 
 struct PageView: View {
     @Environment(NoteStore.self) private var store
-    let page: NotePage
+    let meta: PageMeta
+    let document: PageDocument
 
     @State private var title: String
-    @State private var text: String
     @State private var showEmojiPicker = false
     @FocusState private var titleFocused: Bool
 
-    init(page: NotePage) {
-        self.page = page
-        _title = State(initialValue: page.title)
-        _text = State(initialValue: page.body)
+    init(meta: PageMeta, document: PageDocument) {
+        self.meta = meta
+        self.document = document
+        _title = State(initialValue: meta.title)
+    }
+
+    private var text: Binding<String> {
+        Binding(get: { document.text }, set: { store.setText(meta.id, $0) })
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            tabBar
-            Rectangle().fill(Theme.divider).frame(height: 1)
             header
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     // Эмодзи страницы
                     Button { showEmojiPicker = true } label: {
-                        Text(page.emoji).font(.system(size: 72))
+                        Text(meta.emoji).font(.system(size: 72))
                     }
                     .buttonStyle(.plain)
                     .help("Сменить эмодзи")
                     .popover(isPresented: $showEmojiPicker, arrowEdge: .bottom) {
                         EmojiPicker { emoji in
-                            mutate { $0.emoji = emoji }
+                            store.update(meta.id) { $0.emoji = emoji }
                             showEmojiPicker = false
                         }
                     }
@@ -49,91 +51,50 @@ struct PageView: View {
                         .padding(.bottom, 28)
 
                     // Текст
-                    GrowingTextEditor(text: $text, placeholder: "Начните писать…")
+                    GrowingTextEditor(text: text, placeholder: "Начните писать…")
                 }
                 .frame(maxWidth: 720, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 60)
                 .padding(.bottom, 120)
             }
-            .overlay(alignment: .trailing) { OutlineMarks(text: text).padding(.trailing, 22) }
+            .overlay(alignment: .trailing) { OutlineMarks(document: document).padding(.trailing, 22) }
         }
         .background(Theme.pageBG)
-        .onAppear { if page.title.isEmpty { titleFocused = true } }
-        .onChange(of: title) { _, newValue in mutate { $0.title = newValue } }
-        .onChange(of: text) { _, newValue in mutate { $0.body = newValue } }
-    }
-
-    /// Изменить страницу, взяв её свежую версию из хранилища
-    private func mutate(_ change: (inout NotePage) -> Void) {
-        guard var p = store.pages.first(where: { $0.id == page.id }) else { return }
-        change(&p)
-        store.update(p)
+        .onAppear { if meta.title.isEmpty { titleFocused = true } }
+        .onChange(of: title) { _, newValue in store.update(meta.id) { $0.title = newValue } }
     }
 
     // MARK: Части
 
-    private var tabBar: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 8) {
-                Text(page.emoji).font(.system(size: 13))
-                Text(page.displayTitle).font(.system(size: 13))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .frame(width: 240, height: 38)
-            .background(Theme.pageBG)
-            .overlay(alignment: .leading) { Rectangle().fill(Theme.divider).frame(width: 1) }
-            .overlay(alignment: .trailing) { Rectangle().fill(Theme.divider).frame(width: 1) }
-            IconButton(symbol: "plus", help: "Новая страница (⌘N)") { store.createPage() }
-            Spacer()
-        }
-        .padding(.leading, 14)
-        .frame(height: 38)
-        .background(Theme.sidebarBG)
-    }
-
     private var header: some View {
         HStack(spacing: 16) {
             HStack(spacing: 6) {
-                Text(page.emoji).font(.system(size: 13))
-                Text(page.displayTitle).font(.system(size: 13.5))
+                Text(meta.emoji).font(.system(size: 13))
+                Text(meta.displayTitle).font(.system(size: 13.5))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
             }
             Spacer()
             TimelineView(.periodic(from: .now, by: 30)) { _ in
-                Text("Изменено \(Self.relative(page.updatedAt))")
+                Text("Изменено \(Self.relative(meta.updatedAt))")
                     .font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
             }
-            ShareLink(item: "\(page.emoji) \(page.displayTitle)\n\n\(page.body)") {
-                HStack(spacing: 5) {
-                    Image(systemName: "globe").font(.system(size: 12))
-                    Text("Поделиться").font(.system(size: 13, weight: .medium))
-                }
-                .foregroundStyle(Theme.textPrimary)
-            }
-            .buttonStyle(.plain)
-            IconButton(symbol: "doc.on.doc", help: "Скопировать текст") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(page.body, forType: .string)
-            }
-            Button { store.toggleFavorite(page.id) } label: {
-                Image(systemName: page.isFavorite ? "star.fill" : "star")
+            ShareCopyButtons(meta: meta, document: document)
+            Button { store.toggleFavorite(meta.id) } label: {
+                Image(systemName: meta.isFavorite ? "star.fill" : "star")
                     .font(.system(size: 13))
-                    .foregroundStyle(page.isFavorite ? Theme.accent : Theme.textSecondary)
+                    .foregroundStyle(meta.isFavorite ? Theme.accent : Theme.textSecondary)
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(page.isFavorite ? "Убрать из избранного" : "В избранное")
+            .help(meta.isFavorite ? "Убрать из избранного" : "В избранное")
             Menu {
                 Button("Сменить эмодзи") { showEmojiPicker = true }
                 Button("Показать файлы в Finder") { NSWorkspace.shared.open(store.folder) }
                 Divider()
-                Button("Удалить страницу", role: .destructive) { store.delete(page.id) }
+                Button("Удалить страницу", role: .destructive) { store.delete(meta.id) }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13))
@@ -194,15 +155,38 @@ private struct GrowingTextEditor: View {
 
 /// Мини-оглавление справа: по штриху на каждый абзац
 private struct OutlineMarks: View {
-    let text: String
+    let document: PageDocument
     private var count: Int {
-        min(20, text.split(separator: "\n", omittingEmptySubsequences: true).count)
+        min(20, document.text.split(separator: "\n", omittingEmptySubsequences: true).count)
     }
     var body: some View {
         VStack(alignment: .trailing, spacing: 9) {
             ForEach(0..<count, id: \.self) { i in
                 Capsule().fill(Color.black.opacity(0.15))
                     .frame(width: i % 4 == 3 ? 10 : 18, height: 2)
+            }
+        }
+    }
+}
+
+/// Отдельная вьюха: только она перерисовывается при наборе текста, а не вся шапка
+private struct ShareCopyButtons: View {
+    let meta: PageMeta
+    let document: PageDocument
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ShareLink(item: "\(meta.emoji) \(meta.displayTitle)\n\n\(document.text)") {
+                HStack(spacing: 5) {
+                    Image(systemName: "globe").font(.system(size: 12))
+                    Text("Поделиться").font(.system(size: 13, weight: .medium))
+                }
+                .foregroundStyle(Theme.textPrimary)
+            }
+            .buttonStyle(.plain)
+            IconButton(symbol: "doc.on.doc", help: "Скопировать текст") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(document.text, forType: .string)
             }
         }
     }

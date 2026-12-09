@@ -5,7 +5,6 @@ struct SidebarView: View {
     @Environment(NoteStore.self) private var store
 
     var body: some View {
-        @Bindable var store = store
         VStack(alignment: .leading, spacing: 0) {
             // Ряд под «светофором» окна
             HStack(spacing: 14) {
@@ -20,7 +19,7 @@ struct SidebarView: View {
             .padding(.horizontal, 12)
             .frame(height: 38)
 
-            SearchField(text: $store.searchText)
+            SearchField(text: Binding(get: { store.searchText }, set: { store.setSearch($0) }))
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
 
@@ -72,7 +71,7 @@ struct SidebarView: View {
                     .font(.system(size: 13.5, weight: .medium))
                     .lineLimit(1)
                 Spacer()
-                Text("\(store.pages.count) стр.")
+                Text("\(store.metas.count) стр.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -136,10 +135,10 @@ private struct SectionHeader: View {
 
 private struct PageRow: View {
     @Environment(NoteStore.self) private var store
-    let page: NotePage
+    let page: PageMeta
     @State private var hovering = false
 
-    private var isSelected: Bool { store.selection == page.id }
+    private var isSelected: Bool { store.activeTab == page.id }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -157,8 +156,9 @@ private struct PageRow: View {
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { store.selection = page.id }
+        .onTapGesture { store.open(page.id) }
         .contextMenu {
+            Button("Открыть во вкладке") { store.open(page.id) }
             Button(page.isFavorite ? "Убрать из избранного" : "Добавить в избранное") {
                 store.toggleFavorite(page.id)
             }

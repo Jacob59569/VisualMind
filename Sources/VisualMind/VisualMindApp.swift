@@ -29,9 +29,20 @@ struct VisualMindApp: App {
                 Button("Новая страница") { store.createPage() }
                     .keyboardShortcut("n", modifiers: .command)
             }
+            CommandMenu("Вкладки") {
+                Button("Следующая вкладка") { store.selectNextTab(1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                Button("Предыдущая вкладка") { store.selectNextTab(-1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                Divider()
+                Button("Закрыть вкладку") {
+                    if let id = store.activeTab { store.closeTab(id) }
+                }
+                .keyboardShortcut("w", modifiers: [.command, .option])
+            }
             CommandMenu("Страница") {
                 Button("В избранное / убрать") {
-                    if let id = store.selection { store.toggleFavorite(id) }
+                    if let id = store.activeTab { store.toggleFavorite(id) }
                 }
                 .keyboardShortcut("d", modifiers: .command)
                 Button("Показать файлы в Finder") {
@@ -39,7 +50,7 @@ struct VisualMindApp: App {
                 }
                 Divider()
                 Button("Удалить страницу") {
-                    if let id = store.selection { store.delete(id) }
+                    if let id = store.activeTab { store.delete(id) }
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
             }

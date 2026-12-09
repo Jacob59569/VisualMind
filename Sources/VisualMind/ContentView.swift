@@ -8,11 +8,15 @@ struct ContentView: View {
             SidebarView()
                 .frame(width: 260)
             Rectangle().fill(Theme.divider).frame(width: 1)
-            if let page = store.selectedPage {
-                PageView(page: page)
-                    .id(page.id)
-            } else {
-                EmptyStateView()
+            VStack(spacing: 0) {
+                TabBarView()
+                Rectangle().fill(Theme.divider).frame(height: 1)
+                if let id = store.activeTab, let meta = store.meta(id) {
+                    PageView(meta: meta, document: store.document(id))
+                        .id(id)
+                } else {
+                    EmptyStateView()
+                }
             }
         }
         .background(Theme.pageBG)
@@ -25,10 +29,13 @@ private struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 14) {
             Text("🗒️").font(.system(size: 56))
-            Text("Нет открытой страницы")
+            Text("Нет открытых вкладок")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
-            Button("Создать страницу") { store.createPage() }
+            Text("Выберите страницу слева или создайте новую")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.textSecondary)
+            Button("Новая страница") { store.createPage() }
                 .controlSize(.large)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
